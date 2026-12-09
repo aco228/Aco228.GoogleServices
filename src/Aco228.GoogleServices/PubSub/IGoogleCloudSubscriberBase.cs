@@ -113,12 +113,17 @@ public abstract class GoogleCloudSubscriberBase<T> : IGoogleCloudSubscriberBase<
                 try
                 {
                     await StartListening(hostMachine, subscribeId);
+                    Console.WriteLine($"GoogleCloudSubscriber::{subscribeId} stopped, reconnecting in 30s");
                 }
                 catch (Exception e)
                 {
-                    break;
+                    Console.WriteLine($"GoogleCloudSubscriber::{subscribeId} failed, reconnecting in 30s");
+                    Console.WriteLine(e);
                 }
-                int a = 0;
+
+                // a SubscriberClient can be started only once, the next try builds a new one
+                _subscriberClient = null;
+                await Task.Delay(TimeSpan.FromSeconds(30));
             }
         }).Start();
     }
