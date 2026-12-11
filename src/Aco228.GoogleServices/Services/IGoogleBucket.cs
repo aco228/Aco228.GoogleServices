@@ -25,6 +25,11 @@ public interface IGoogleBucket
     Task DeleteDirectory(string directoryName, int concurrency = 10);
     Task UploadDirectory(string directoryName, DirectoryInfo directoryInfo, int concurrency = 10);
     Task DownloadDirectory(string directoryName, DirectoryInfo targetDirectory, int concurrency = 10);
+
+    // not public: no PublicRead ACL
+    Task UploadPrivateFileAsync(FileInfo file, string objectName);
+    // false when the object doesn't exist
+    Task<bool> DownloadFileAsync(string objectName, FileInfo target);
     
     Task<List<BucketFile>> GetAllFiles();
     IAsyncEnumerable<BucketFile> EnumerateAllFiles();
@@ -301,6 +306,28 @@ public abstract class GoogleBucket : IGoogleBucket
         });
 
         await Task.WhenAll(tasks);
+    }
+
+    public async Task UploadPrivateFileAsync(FileInfo file, string objectName)
+    {
+        await using var stream = file.OpenRead();
+        await Client.UploadObjectAsync(BucketName, objectName, "application/octet-stream", stream);
+    }
+
+    public async Task<bool> DownloadFileAsync(string objectName, FileInfo target)
+    {
+        target.Directory?.Create();
+        try
+        {
+            await using var stream = File.Create(target.FullName);
+            await Client.DownloadObjectAsync(BucketName, objectName, stream);
+            return true;
+        }
+        catch (Google.GoogleApiException e) when (e.HttpStatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            target.Delete();
+            return false;
+        }
     }
 
     public async Task<List<BucketFile>> GetAllFiles()
