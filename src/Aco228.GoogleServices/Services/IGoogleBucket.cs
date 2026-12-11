@@ -30,6 +30,8 @@ public interface IGoogleBucket
     Task UploadPrivateFileAsync(FileInfo file, string objectName);
     // false when the object doesn't exist
     Task<bool> DownloadFileAsync(string objectName, FileInfo target);
+    // same, onPercent gets 0-100 while the file downloads
+    Task<bool> DownloadFileAsync(string objectName, FileInfo target, Action<int> onPercent);
     
     Task<List<BucketFile>> GetAllFiles();
     IAsyncEnumerable<BucketFile> EnumerateAllFiles();
@@ -326,6 +328,40 @@ public abstract class GoogleBucket : IGoogleBucket
         catch (Google.GoogleApiException e) when (e.HttpStatusCode == System.Net.HttpStatusCode.NotFound)
         {
             target.Delete();
+            return false;
+        }
+    }
+
+    public async Task<bool> DownloadFileAsync(string objectName, FileInfo target, Action<int> onPercent)
+    {
+        target.Directory?.Create();
+        try
+        {
+            var obj = await Client.GetObjectAsync(BucketName, objectName);
+            var size = (long)(obj.Size ?? 0);
+            var lastPercent = -1;
+            var progress = new Progress<Google.Apis.Download.IDownloadProgress>(p =>
+            {
+                if (size <= 0)
+                    return;
+
+                var percent = (int)Math.Clamp(p.BytesDownloaded * 100 / size, 0, 100);
+                if (percent == lastPercent)
+                    return;
+
+                lastPercent = percent;
+                onPercent(percent);
+            });
+
+            await using var stream = File.Create(target.FullName);
+            await Client.DownloadObjectAsync(BucketName, objectName, stream, progress: progress);
+            onPercent(100);
+            return true;
+        }
+        catch (Google.GoogleApiException e) when (e.HttpStatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            if (target.Exists)
+                target.Delete();
             return false;
         }
     }
